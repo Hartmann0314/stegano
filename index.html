@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LSBステガノグラフィ可視化</title>
+<meta name="claude:search" content="32×32ピクセルのランダム画像に文字列をLSB（最下位ビット）方式で埋め込み、各ピクセルのRGB値がどう変わるかを可視化する教材ページ。文字列を入力すると、UTF-8のビット列、変更されたピクセルの差分マップ、ピクセルごとの変更前後の2進数を確認でき、1ビットずつ埋め込むアニメーションと取り出し（復号）も試せる。画像ステガノグラフィの仕組みの解説ツール。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=Inter:wght@400;600&family=Noto+Sans+JP:wght@400;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#e9eef0);--mute:light-dark(#5b6670,#9aa8b0);
+--red:light-dark(#e3120b,#ff5a4f);--slate:light-dark(#2e6f8e,#6fb3d2);--panel:light-dark(#e3ecf0,#18252c);
+--rule:light-dark(#c9d3d8,#2b3a42);--hi:light-dark(#fff3b0,#5a4a00)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,"Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{border-bottom:1px solid var(--rule);padding:0 0 18px}
+.tab{display:inline-block;background:var(--red);color:#fff;font-weight:600;font-size:14px;padding:6px 14px;margin-bottom:14px}
+h1{font:600 clamp(30px,4.5vw,48px)/1.08 "Source Serif 4","Noto Sans JP",serif;margin:0 0 10px}
+h2{font:600 24px/1.2 "Source Serif 4","Noto Sans JP",serif;margin:0 0 10px}
+header p{margin:0;max-width:70ch;color:var(--mute)}
+.mono,code{font-family:"JetBrains Mono",ui-monospace,monospace}
+section{padding:24px 0;border-bottom:1px solid var(--rule)}
+.controls{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:end}
+label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mute)}
+input[type=text],input[type=number],select,textarea{font:16px Inter,"Noto Sans JP",sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--rule);padding:10px;min-height:44px;border-radius:4px}
+textarea{width:100%;resize:vertical;min-height:70px}
+button{font:600 15px Inter,"Noto Sans JP",sans-serif;min-height:44px;padding:0 16px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);border-radius:4px;cursor:pointer}
+button.pri{background:var(--red);border-color:var(--red);color:#fff}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--slate);outline-offset:2px}
+.grow{flex:1 1 320px}
+.stage{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:20px}
+@media(max-width:820px){.stage{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0;background:var(--panel);padding:12px}
+figcaption{font-weight:600;font-size:15px;margin-bottom:8px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+figcaption span{font-weight:400;color:var(--mute);font-size:13px}
+canvas{width:100%;aspect-ratio:1;image-rendering:pixelated;display:block;cursor:crosshair;background:#000}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--mute);margin-top:8px}
+.legend i{display:inline-block;width:12px;height:12px;vertical-align:-1px;margin-right:4px;border:1px solid var(--rule)}
+.player{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:18px}
+.player input[type=range]{flex:1 1 240px;accent-color:var(--red);min-height:44px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;margin-top:18px;border-top:2px solid var(--ink)}
+.stats div{padding:10px 12px 10px 0;border-bottom:1px solid var(--rule)}
+.stats b{display:block;font:600 26px/1.1 "Source Serif 4",serif}
+.stats small{color:var(--mute);font-size:13px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+.insp{background:var(--panel);padding:14px;min-height:200px}
+.insp table{border-collapse:collapse;width:100%;font-size:14px}
+.insp td,.insp th{padding:6px 8px;text-align:left;border-bottom:1px solid var(--rule)}
+.insp th{font-weight:600;color:var(--mute);font-size:13px}
+.sw{display:inline-block;width:28px;height:28px;border:1px solid var(--rule);vertical-align:middle}
+.bits b{color:var(--red)}
+.bits u{text-decoration:none;background:var(--hi);border-radius:2px}
+.stream{display:flex;flex-wrap:wrap;gap:6px;max-height:340px;overflow:auto;padding:4px 2px}
+.byte{border:1px solid var(--rule);padding:4px 6px;font-size:12px;line-height:1.3;text-align:center;background:var(--bg)}
+.byte .c{font:600 15px Inter,"Noto Sans JP",sans-serif;min-height:20px}
+.byte.hdr{border-color:var(--slate)}
+.byte.hdr .c{color:var(--slate);font-size:12px}
+.bit{display:inline-block;width:.62em;cursor:pointer}
+.bit.done{color:var(--red);font-weight:700}
+.bit.cur{background:var(--red);color:#fff}
+.bit.over{opacity:.35}
+.scroll{overflow:auto;max-height:420px}
+table.list{border-collapse:collapse;width:100%;font-size:13px}
+table.list th,table.list td{padding:5px 8px;border-bottom:1px solid var(--rule);text-align:left;white-space:nowrap}
+table.list th{position:sticky;top:0;background:var(--bg);color:var(--mute);font-weight:600}
+table.list tr{cursor:pointer}
+table.list tr:hover td{background:var(--panel)}
+.ok{color:var(--slate);font-weight:600}.ng{color:var(--red);font-weight:600}
+.note{font-size:13px;color:var(--mute)}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;counter-reset:s}
+.steps div{border-top:2px solid var(--slate);padding-top:8px;font-size:15px}
+.steps strong{display:block;font-size:16px}
+footer{padding:20px 0 40px;font-size:13px;color:var(--mute)}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="tab" style="margin-top:20px">ステガノグラフィ</div>
+<h1>文字は、各色の最下位ビットに隠れる</h1>
+<p>32×32ピクセルのランダム画像に文字列を埋め込み、R・G・B 各チャンネルの下位ビットがどう書き換わるかを1ピクセルずつ確かめられます。画像上にカーソルを置くと、そのピクセルの変更前と変更後を2進数で表示します。</p>
+</header>
+
+<section>
+<div class="controls">
+<label class="grow">埋め込む文字列
+<textarea id="msg">Hello, ステガノグラフィ!</textarea></label>
+</div>
+<div class="controls" style="margin-top:12px">
+<label>画像の種類
+<select id="kind"><option value="noise">ランダムノイズ</option><option value="smooth" selected>なめらかなグラデーション</option><option value="flat">単色＋わずかなノイズ</option></select></label>
+<label>シード値
+<input type="number" id="seed" value="1234" style="width:120px"></label>
+<button id="regen">画像をランダム生成</button>
+<label>使用する下位ビット数
+<select id="k"><option value="1" selected>1ビット（LSB）</option><option value="2">2ビット</option><option value="3">3ビット</option><option value="4">4ビット</option></select></label>
+</div>
+
+<div class="stage">
+<figure><figcaption>元の画像 <span>カバー画像</span></figcaption><canvas id="cv0" width="320" height="320" aria-label="元の画像"></canvas></figure>
+<figure><figcaption>埋め込み後 <span>ステゴ画像</span></figcaption><canvas id="cv1" width="320" height="320" aria-label="埋め込み後の画像"></canvas></figure>
+<figure><figcaption>差分マップ <span>変わったチャンネル</span></figcaption><canvas id="cv2" width="320" height="320" aria-label="差分マップ"></canvas>
+<div class="legend"><span><i style="background:#ff2a2a"></i>R変化</span><span><i style="background:#2aff2a"></i>G変化</span><span><i style="background:#2a6bff"></i>B変化</span><span><i style="background:#3a3a3a"></i>使用・値は同じ</span><span><i style="background:#000"></i>未使用</span></div>
+</figure>
+</div>
+
+<div class="player">
+<button id="play" class="pri">▶ 1ビットずつ埋め込む</button>
+<button id="stepb" aria-label="1ステップ戻る">−1</button>
+<button id="stepf" aria-label="1ステップ進む">+1</button>
+<button id="all">すべて埋め込む</button>
+<input type="range" id="pos" min="0" max="0" value="0" aria-label="埋め込んだビット数">
+<span id="posl" class="mono note"></span>
+</div>
+
+<div class="stats" id="stats"></div>
+</section>
+
+<section class="two">
+<div>
+<h2>ピクセルの中身</h2>
+<p class="note" style="margin-top:0">画像・ビット列・一覧のどれかを指すと表示します。<span class="bits"><u>黄色</u>が埋め込みに使う下位ビット、<b>赤字</b>が実際に反転したビットです。</span></p>
+<div class="insp" id="insp"></div>
+</div>
+<div>
+<h2>埋め込むビット列</h2>
+<p class="note" style="margin-top:0">先頭16ビットは本文のバイト数（ヘッダー）。続いて文字列のUTF-8バイトを上位ビットから順に、ピクセル(0,0)のR→G→B、(1,0)のR→…と書き込みます。ビットをクリックすると埋め込み先へ移動します。</p>
+<div class="stream mono" id="stream"></div>
+</div>
+</section>
+
+<section>
+<h2>変更されたピクセルの一覧</h2>
+<p class="note" style="margin-top:0">埋め込みに使ったピクセルを順に並べています。行をクリックすると上の「ピクセルの中身」に表示します。</p>
+<div class="scroll"><table class="list mono" id="list"><thead><tr><th>#</th><th>座標</th><th>変更前 RGB</th><th>変更後 RGB</th><th>差</th><th>R (2進)</th><th>G (2進)</th><th>B (2進)</th></tr></thead><tbody></tbody></table></div>
+</section>
+
+<section>
+<h2>取り出して確かめる</h2>
+<div class="controls"><button id="extract">埋め込み後の画像から取り出す</button><span id="exres"></span></div>
+<p class="mono" id="exout" style="overflow-wrap:anywhere"></p>
+</section>
+
+<section>
+<h2>しくみ</h2>
+<div class="steps">
+<div><strong>1. 文字をバイトに</strong>文字列をUTF-8に変換します。英数字は1バイト、日本語はふつう3バイトです。</div>
+<div><strong>2. バイトをビットに</strong>先頭に長さ16ビットを付け、全体を0と1の列にします。</div>
+<div><strong>3. 下位ビットを置換</strong>各チャンネル値の下位 k ビットを消し、ビット列から k ビットずつ入れます。</div>
+<div><strong>4. 変化は最大 2<sup>k</sup>−1</strong>1ビットなら各値の変化は±1以内。目ではまず見分けられません。ビット数を増やすと差分が見えてきます。</div>
+</div>
+</section>
+<footer>画像はシード値から生成した疑似乱数で、ブラウザ内だけで処理しています。</footer>
+</div>
+
+<script>
+{
+const W=32,H=32,N=W*H,S=10,HB=16;
+const $=id=>document.getElementById(id);
+const cv=[0,1,2].map(i=>$('cv'+i)),ctx=cv.map(c=>c.getContext('2d'));
+let orig=new Uint8ClampedArray(N*3),stego,bits=[],bytes=[],k=1,pos=0,hover=-1,timer=null;
+
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+function genImage(){
+  const r=rng(+$('seed').value||0),kind=$('kind').value;
+  if(kind==='noise'){for(let i=0;i<N*3;i++)orig[i]=r()*256|0;return}
+  if(kind==='flat'){const b=[r()*200+28,r()*200+28,r()*200+28];for(let i=0;i<N;i++)for(let c=0;c<3;c++)orig[i*3+c]=b[c]+(r()*9-4);return}
+  const G=5,g=[];for(let i=0;i<G*G*3;i++)g.push(r()*255);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const fx=x/(W-1)*(G-1),fy=y/(H-1)*(G-1),x0=Math.min(G-2,fx|0),y0=Math.min(G-2,fy|0),tx=fx-x0,ty=fy-y0;
+    for(let c=0;c<3;c++){const v=(i,j)=>g[((y0+j)*G+x0+i)*3+c];
+      orig[(y*W+x)*3+c]=v(0,0)*(1-tx)*(1-ty)+v(1,0)*tx*(1-ty)+v(0,1)*(1-tx)*ty+v(1,1)*tx*ty+(r()*6-3)}}
+}
+
+function buildBits(){
+  bytes=[...new TextEncoder().encode($('msg').value)];
+  const cap=Math.floor(N*3*k/8)-HB/8;
+  const over=bytes.length>cap;
+  bits=[];
+  for(let i=HB-1;i>=0;i--)bits.push(bytes.length>>i&1);
+  for(const b of bytes)for(let i=7;i>=0;i--)bits.push(b>>i&1);
+  return {cap,over};
+}
+
+// bit index -> channel slot
+const slot=bi=>Math.floor(bi/k);
+const totalBits=()=>Math.min(bits.length,N*3*k);
+
+function embed(n){
+  stego=new Uint8ClampedArray(orig);
+  const mask=(1<<k)-1;
+  for(let s=0;s*k<n;s++){
+    let v=0;for(let j=0;j<k;j++){const bi=s*k+j;v=v<<1|(bi<n&&bi<bits.length?bits[bi]:(orig[s]>>(k-1-j)&1))}
+    stego[s]=(orig[s]&~mask)|v;
+  }
+}
+
+function draw(){
+  const n=pos,usedSlots=Math.ceil(n/k);
+  for(let p=0;p<N;p++){
+    const x=p%W,y=p/W|0,o=p*3;
+    ctx[0].fillStyle=`rgb(${orig[o]},${orig[o+1]},${orig[o+2]})`;ctx[0].fillRect(x*S,y*S,S,S);
+    ctx[1].fillStyle=`rgb(${stego[o]},${stego[o+1]},${stego[o+2]})`;ctx[1].fillRect(x*S,y*S,S,S);
+    let d=[0,0,0],used=o<usedSlots;
+    for(let c=0;c<3;c++)if(stego[o+c]!==orig[o+c])d[c]=1;
+    const any=d[0]|d[1]|d[2];
+    ctx[2].fillStyle=any?`rgb(${d[0]?255:42},${d[1]?255:42},${d[2]?255:42})`:used?'#3a3a3a':'#000';
+    ctx[2].fillRect(x*S,y*S,S,S);
+  }
+  const cur=n>0&&n<=totalBits()?Math.floor(slot(n-1)/3):-1;
+  for(const c of ctx){
+    if(cur>=0&&pos<totalBits()){c.strokeStyle='#e3120b';c.lineWidth=3;c.strokeRect((cur%W)*S+1.5,(cur/W|0)*S+1.5,S-3,S-3)}
+    if(hover>=0){c.strokeStyle='#fff';c.lineWidth=2;c.strokeRect((hover%W)*S+1,(hover/W|0)*S+1,S-2,S-2);c.strokeStyle='#000';c.lineWidth=1;c.strokeRect((hover%W)*S+.5,(hover/W|0)*S+.5,S-1,S-1)}
+  }
+}
+
+const bin=v=>v.toString(2).padStart(8,'0');
+function binHtml(o,n){
+  let s='';for(let i=7;i>=0;i--){const b=n>>i&1,ch=(o>>i&1)!==b,low=i<k;
+    let t=String(b);if(ch)t=`<b>${t}</b>`;if(low)t=`<u>${t}</u>`;s+=t}
+  return s;
+}
+
+function inspect(p){
+  const box=$('insp');
+  if(p<0){box.innerHTML='<p class="note">画像の上にカーソルを置くか、タップしてください。</p>';return}
+  const o=p*3,a=[...orig.slice(o,o+3)],b=[...stego.slice(o,o+3)];
+  const names=['R','G','B'];
+  const rows=names.map((nm,c)=>{
+    const s=o+c,from=s*k,to=from+k;
+    const used=from<bits.length&&from<pos;
+    const src=used?bits.slice(from,Math.min(to,pos,bits.length)).join(''):'—';
+    const which=from<bits.length?`#${from}${k>1?'–'+(Math.min(to,bits.length)-1):''}`:'未使用';
+    return `<tr><th>${nm}</th><td class="mono">${a[c]}</td><td class="mono bits">${binHtml(a[c],a[c])}</td><td class="mono">${b[c]}</td><td class="mono bits">${binHtml(a[c],b[c])}</td><td class="mono">${b[c]-a[c]>0?'+':''}${b[c]-a[c]}</td><td class="mono">${src} <span class="note">${which}</span></td></tr>`}).join('');
+  box.innerHTML=`<p style="margin:0 0 10px"><strong>ピクセル (${p%W}, ${p/W|0})</strong> <span class="note">通し番号 ${p}</span>
+  &nbsp;<span class="sw" style="background:rgb(${a})"></span> → <span class="sw" style="background:rgb(${b})"></span></p>
+  <table><thead><tr><th></th><th>前</th><th>前 (2進)</th><th>後</th><th>後 (2進)</th><th>差</th><th>入れたビット</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function renderStream(){
+  const el=$('stream'),cap=N*3*k;let html='',bi=0;
+  const unit=(lbl,cls,nb)=>{let s='';for(let j=0;j<nb;j++,bi++){const st=bi>=cap?'over':bi<pos-1?'done':bi===pos-1?'cur':'';s+=`<span class="bit ${st}" data-b="${bi}">${bits[bi]}</span>`}
+    return `<div class="byte ${cls}"><div class="c">${lbl}</div>${s}</div>`};
+  html+=unit(`長さ ${bytes.length}`,'hdr',8)+unit('ヘッダー','hdr',8);
+  const txt=$('msg').value;let bpos=0;const chars=[...txt];
+  const shown=Math.min(bytes.length,400);
+  for(const ch of chars){const len=new TextEncoder().encode(ch).length;
+    for(let j=0;j<len&&bpos<shown;j++,bpos++){const hex=bytes[bpos].toString(16).toUpperCase().padStart(2,'0');
+      html+=unit(j===0?esc(ch===' '?'␣':ch==='\n'?'↵':ch):'…',`b${bpos}`,8).replace('<div class="c">',`<div class="c" title="0x${hex}">`)}
+    if(bpos>=shown)break}
+  if(bytes.length>shown)html+=`<div class="note">…ほか ${bytes.length-shown} バイト</div>`;
+  el.innerHTML=html;
+}
+const esc=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function renderList(){
+  const usedPix=Math.min(N,Math.ceil(Math.ceil(pos/k)/3));
+  const rows=[];
+  for(let p=0;p<usedPix;p++){const o=p*3,a=[...orig.slice(o,o+3)],b=[...stego.slice(o,o+3)];
+    const d=b.map((v,c)=>v-a[c]);
+    rows.push(`<tr data-p="${p}"><td>${p}</td><td>(${p%W},${p/W|0})</td><td>${a.join(', ')}</td><td>${b.join(', ')}</td><td>${d.map(v=>(v>0?'+':'')+v).join(', ')}</td>${[0,1,2].map(c=>`<td class="bits">${binHtml(a[c],b[c])}</td>`).join('')}</tr>`)}
+  $('list').tBodies[0].innerHTML=rows.join('')||'<tr><td colspan="8" class="note">まだ埋め込んでいません。</td></tr>';
+}
+
+function renderStats(info){
+  let ch=0,px=0,se=0;
+  for(let p=0;p<N;p++){let any=0;for(let c=0;c<3;c++){const d=stego[p*3+c]-orig[p*3+c];if(d){ch++;any=1}se+=d*d}px+=any}
+  const mse=se/(N*3),psnr=mse?(10*Math.log10(255*255/mse)).toFixed(1)+' dB':'∞';
+  const usedSlots=Math.ceil(pos/k);
+  const items=[
+    [`${bytes.length} B`,`本文（${[...$('msg').value].length}文字）`],
+    [`${pos} / ${bits.length}`,'埋め込んだビット'],
+    [`${Math.ceil(usedSlots/3)}`,'使ったピクセル'],
+    [`${ch} / ${usedSlots}`,'実際に値が変わったチャンネル'],
+    [`${px}`,'色が変わったピクセル'],
+    [psnr,'PSNR（高いほど劣化が少ない）'],
+    [`${info.cap} B`,`最大容量（${k}ビット/ch）`]];
+  $('stats').innerHTML=items.map(([v,l])=>`<div><b class="mono" style="font-family:inherit">${v}</b><small>${l}</small></div>`).join('')+
+    (info.over?`<div><b class="ng">容量超過</b><small>超えた分は埋め込まれません</small></div>`:'');
+}
+
+let info={cap:0,over:false};
+function update(resetPos){
+  k=+$('k').value;info=buildBits();
+  const max=totalBits(),r=$('pos');r.max=max;
+  if(resetPos)pos=max;pos=Math.min(pos,max);r.value=pos;
+  embed(pos);draw();renderStream();renderList();renderStats(info);inspect(hover);
+  $('posl').textContent=`${pos} / ${max} ビット`;
+  $('exres').textContent='';$('exout').textContent='';
+}
+function setPos(n){pos=Math.max(0,Math.min(totalBits(),n));update(false)}
+
+function stop(){clearInterval(timer);timer=null;$('play').textContent='▶ 1ビットずつ埋め込む'}
+$('play').onclick=()=>{
+  if(timer){stop();return}
+  if(pos>=totalBits())setPos(0);
+  $('play').textContent='❚❚ 一時停止';
+  timer=setInterval(()=>{if(pos>=totalBits()){stop();return}setPos(pos+1);hover=Math.floor(slot(pos-1)/3);inspect(hover);draw()},matchMedia('(prefers-reduced-motion:reduce)').matches?400:120);
+};
+$('stepf').onclick=()=>{stop();setPos(pos+1);if(pos>0){hover=Math.floor(slot(pos-1)/3);inspect(hover);draw()}};
+$('stepb').onclick=()=>{stop();setPos(pos-1);if(pos>0){hover=Math.floor(slot(pos-1)/3);inspect(hover);draw()}};
+$('all').onclick=()=>{stop();setPos(totalBits())};
+$('pos').oninput=e=>{stop();setPos(+e.target.value)};
+$('regen').onclick=()=>{stop();$('seed').value=Math.random()*1e6|0;genImage();update(true)};
+$('seed').onchange=$('kind').onchange=()=>{stop();genImage();update(true)};
+$('k').onchange=()=>{stop();update(true)};
+$('msg').oninput=()=>{stop();update(true)};
+
+const pick=e=>{const r=e.currentTarget.getBoundingClientRect();const x=Math.floor((e.clientX-r.left)/r.width*W),y=Math.floor((e.clientY-r.top)/r.height*H);return x>=0&&x<W&&y>=0&&y<H?y*W+x:-1};
+for(const c of cv){
+  c.addEventListener('pointermove',e=>{const p=pick(e);if(p!==hover){hover=p;inspect(p);draw()}});
+  c.addEventListener('pointerdown',e=>{hover=pick(e);inspect(hover);draw()});
+}
+$('stream').addEventListener('click',e=>{const b=e.target.closest('.bit');if(!b)return;const bi=+b.dataset.b;hover=Math.floor(slot(bi)/3);inspect(hover);draw();$('insp').scrollIntoView({block:'nearest',behavior:'smooth'})});
+$('stream').addEventListener('pointerover',e=>{const b=e.target.closest('.bit');if(!b)return;hover=Math.floor(slot(+b.dataset.b)/3);inspect(hover);draw()});
+$('list').addEventListener('click',e=>{const tr=e.target.closest('tr[data-p]');if(!tr)return;hover=+tr.dataset.p;inspect(hover);draw();$('insp').scrollIntoView({block:'nearest',behavior:'smooth'})});
+
+$('extract').onclick=()=>{
+  const mask=(1<<k)-1,out=[];
+  for(let s=0;s<N*3;s++){const v=stego[s]&mask;for(let j=k-1;j>=0;j--)out.push(v>>j&1)}
+  let len=0;for(let i=0;i<HB;i++)len=len<<1|out[i];
+  const avail=Math.floor((out.length-HB)/8),n=Math.min(len,avail),by=new Uint8Array(n);
+  for(let i=0;i<n;i++){let b=0;for(let j=0;j<8;j++)b=b<<1|out[HB+i*8+j];by[i]=b}
+  const txt=new TextDecoder('utf-8',{fatal:false}).decode(by);
+  const ok=txt===$('msg').value;
+  $('exres').innerHTML=`ヘッダーの長さ = <span class="mono">${len}</span> バイト ・ ${ok?'<span class="ok">元の文字列と一致</span>':'<span class="ng">一致しません（埋め込み途中か容量超過）</span>'}`;
+  $('exout').textContent=txt;
+};
+
+genImage();update(true);
+}
+</script>
+</body>
+</html>
